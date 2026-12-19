@@ -330,3 +330,12 @@ textarea:focus { border-color: var(--red); }
 .missions li.done { color: #2f8a4a; text-decoration: line-through; }
 .noel-form { display: flex; gap: 6px; margin-top: 8px; }
 .noel-form input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--ink); background: #fff; border: 2px solid var(--ink); padding: 6px 8px; }
+/* 첫 화면에서 노엘 그림을 뺀 배치: 안내 묶음을 가운데에 둔다. */
+#landing-main { right: auto; left: 50%; top: 44%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); align-items: center; text-align: center; }
+#landing-main #noel-bubble { text-align: left; }
+#noel-bubble::after { display: none; }
+@media (max-aspect-ratio: 1/1) {
+  #landing-main { left: 50%; right: auto; top: 42%; align-items: stretch; }
+  #landing-main .alert-banner { align-self: center; }
+  #noel-bubble { order: 0; }
+}

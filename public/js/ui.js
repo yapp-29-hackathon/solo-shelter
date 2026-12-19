@@ -603,6 +603,7 @@ export function createUI(app) {
   landing.addEventListener('pointermove', (ev) => {
     if (reduceMotion || ev.pointerType === 'touch') return;
     const inner = $('noel-inner');
+    if (!inner) return;
     inner.style.setProperty('--gx', `${((ev.clientX / window.innerWidth) - 0.7) * 16}px`);
     inner.style.setProperty('--gy', `${((ev.clientY / window.innerHeight) - 0.4) * 10}px`);
   });
