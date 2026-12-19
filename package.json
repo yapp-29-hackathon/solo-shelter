@@ -1,0 +1,14 @@
+{
+  "name": "solo-shelter",
+  "version": "1.0.0",
+  "description": "솔로 대피소: 크리스마스 솔로들의 2D 픽셀아트 대피 섬",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "type": "module"
+}
