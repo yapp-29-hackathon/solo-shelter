@@ -51,6 +51,63 @@ AI 자격 증명이 없어도 서버는 뜹니다. 그때는 참가자가 다섯
 curl -X POST "http://localhost:3000/api/admin/reset?key=원하는값"
 ```
 
+## 배포
+
+서비스는 Google Cloud Run(프로젝트 `solo-shelter-a47629`, 서울 리전 `asia-northeast3`, 서비스 이름 `solo-shelter`)에서 돕니다. 레포 루트의 `Dockerfile`로 이미지를 만들어 올립니다.
+
+**배포하면 주민 데이터가 초기화됩니다.** 주민 상태는 인스턴스 메모리와 컨테이너 안의 파일에만 있기 때문입니다. 발표나 시연 중에는 배포하지 마세요.
+
+### 자동 배포 (GitHub Actions)
+
+`.github/workflows/deploy.yml` 이 `main` 브랜치에 push될 때마다 배포합니다. 문서(`*.md`)만 바꾼 push는 건너뜁니다. Actions 탭의 "Run workflow"로 직접 돌릴 수도 있습니다.
+
+이 워크플로는 키 파일 없이 Workload Identity Federation으로 Google Cloud에 로그인합니다. 처음 한 번, GCP 프로젝트 소유자가 아래를 설정해야 합니다. 설정 전에는 배포 작업이 실패하지 않고 건너뜁니다.
+
+```bash
+PROJECT=solo-shelter-a47629
+REPO=yapp-29-hackathon/solo-shelter
+NUM=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
+
+# 1. 배포용 서비스 계정과 권한
+gcloud iam service-accounts create github-deployer --project $PROJECT
+SA=github-deployer@$PROJECT.iam.gserviceaccount.com
+for ROLE in roles/run.admin roles/cloudbuild.builds.editor roles/artifactregistry.writer \
+            roles/storage.admin roles/iam.serviceAccountUser roles/serviceusage.serviceUsageConsumer; do
+  gcloud projects add-iam-policy-binding $PROJECT --member "serviceAccount:$SA" --role $ROLE --condition None
+done
+
+# 2. 이 레포의 GitHub Actions만 그 서비스 계정을 쓸 수 있게 연결
+gcloud iam workload-identity-pools create github --project $PROJECT --location global
+gcloud iam workload-identity-pools providers create-oidc github --project $PROJECT --location global \
+  --workload-identity-pool github --issuer-uri https://token.actions.githubusercontent.com \
+  --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
+  --attribute-condition "assertion.repository == '$REPO'"
+gcloud iam service-accounts add-iam-policy-binding $SA --project $PROJECT \
+  --role roles/iam.workloadIdentityUser \
+  --member "principalSet://iam.googleapis.com/projects/$NUM/locations/global/workloadIdentityPools/github/attribute.repository/$REPO"
+
+# 3. 레포 변수 두 개 등록 (비밀값이 아니라 식별자라서 secret이 아닌 variable)
+gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --repo $REPO \
+  --body "projects/$NUM/locations/global/workloadIdentityPools/github/providers/github"
+gh variable set GCP_SERVICE_ACCOUNT --repo $REPO --body "$SA"
+```
+
+### 직접 배포
+
+GCP 프로젝트 권한이 있는 계정으로:
+
+```bash
+gcloud run deploy solo-shelter --source . --project solo-shelter-a47629 --region asia-northeast3
+```
+
+### 서비스 설정
+
+배포 명령과 워크플로는 아래 값을 바꾸지 않고 유지합니다.
+
+- 인스턴스 1개 고정(`--min-instances=1 --max-instances=1`). 실시간 상태가 메모리에 있어 2개 이상이면 주민이 서로 보이지 않습니다.
+- CPU 항상 할당(`--no-cpu-throttling`), 요청 제한 시간 3600초(WebSocket 연결 유지).
+- 환경 변수 `ANTHROPIC_API_KEY`(AI 배정과 노엘 대화), `SOLO_ADMIN_KEY`(섬 비우기)는 Cloud Run 서비스에만 설정돼 있고 레포에는 없습니다. 바꿀 때는 `gcloud run services update solo-shelter --update-env-vars 이름=값 --project solo-shelter-a47629 --region asia-northeast3`.
+
 ## 시연 순서 (기획서 7장)
 
 1. 발표 화면에 `/?screen=1`을 띄웁니다.
