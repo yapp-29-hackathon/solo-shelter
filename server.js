@@ -6,7 +6,8 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { GROUPS, GROUP_IDS, groupById, ruleHint, randomNick, scrubContact, cleanChat } from './lib/groups.js';
-import { classifyStory, broadcastLine, noelReply, aiStatus } from './lib/ai.js';
+import { classifyStory, broadcastLine, noelReply, npcReply, aiStatus } from './lib/ai.js';
+import { npcById, npcFallback, publicNpcs } from './lib/npcs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, 'public');
@@ -104,6 +105,7 @@ function snapshotFor(id) {
   return {
     t: 'snapshot',
     groups: GROUPS.map(({ keywords, about, ...g }) => g),
+    npcs: publicNpcs(),
     residents: [...residents.values()].map(view),
     me: me ? me.id : null,
     liked,
@@ -324,12 +326,49 @@ async function handleNoel(req, res) {
   json(res, 200, { reply: ai || noelFallback(text, c, total, top), source: ai ? 'ai' : 'script' });
 }
 
+// ---- 섬별 NPC와 대화 -------------------------------------------------------
+const npcGate = new Map(); // id -> {last, n}
+async function handleNpc(req, res) {
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return json(res, 400, { error: 'bad_request' });
+  }
+  const npc = npcById(body.npc);
+  const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!validCid(body.cid) || !npc || !text) return json(res, 400, { error: 'bad_request' });
+  const id = publicId(body.cid);
+  const gate = npcGate.get(id) || { last: 0, n: 0 };
+  if (Date.now() - gate.last < 1200) return json(res, 429, { error: 'slow_down' });
+  npcGate.set(id, { last: Date.now(), n: gate.n + 1 });
+  // 지난 대화는 브라우저가 들고 있다가 보낸다. 최근 여섯 마디만, 사용자 말로 시작하고 번갈아 나오는 것만 받는다.
+  const history = [];
+  for (const h of Array.isArray(body.history) ? body.history.slice(-6) : []) {
+    const role = h && h.role === 'assistant' ? 'assistant' : 'user';
+    const content = String((h && h.content) || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!content || role === (history.length ? history[history.length - 1].role : 'assistant')) continue;
+    history.push({ role, content });
+  }
+  if (history.length && history[history.length - 1].role === 'user') history.pop();
+  const group = groupById(npc.group);
+  const c = counts();
+  const me = residents.get(id);
+  const facts = [`지금 ${group.name}에 모인 주민은 ${c[group.id]}명, 섬 전체는 ${Object.values(c).reduce((a, b) => a + b, 0)}명`];
+  if (me) facts.push(`말을 건 주민의 별명은 '${me.nick}', 속한 모임은 ${groupById(me.group).name}`);
+  else facts.push('말을 건 사람은 아직 입소하지 않은 구경꾼');
+  // 한 사람이 AI 호출을 너무 많이 쓰지 않도록 40번 이후로는 준비된 대사로 답한다.
+  const ai = gate.n < 40 ? await npcReply(npc, group, text, history, facts) : null;
+  json(res, 200, { reply: ai || npcFallback(npc, text), source: ai ? 'ai' : 'script' });
+}
+
 function handleAdminReset(req, res, url) {
   if (!ADMIN_KEY || url.searchParams.get('key') !== ADMIN_KEY) return json(res, 403, { error: 'forbidden' });
   residents.clear();
   tickets.clear();
   classifyGate.clear();
   noelGate.clear();
+  npcGate.clear();
   lastBroadcast = null;
   saveSoon();
   for (const ws of allSockets) send(ws, snapshotFor(null));
@@ -340,6 +379,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'POST' && url.pathname === '/api/classify') return void handleClassify(req, res);
   if (req.method === 'POST' && url.pathname === '/api/noel') return void handleNoel(req, res);
+  if (req.method === 'POST' && url.pathname === '/api/npc') return void handleNpc(req, res);
   if (req.method === 'POST' && url.pathname === '/api/admin/reset') return handleAdminReset(req, res, url);
   // Cloud Run은 /healthz 경로를 앞단에서 가로채므로 /api/health도 함께 둔다.
   if (url.pathname === '/healthz' || url.pathname === '/api/health') return json(res, 200, { ok: true, residents: residents.size, ai: aiStatus() });

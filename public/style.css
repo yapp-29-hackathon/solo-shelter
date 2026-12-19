@@ -339,3 +339,11 @@ textarea:focus { border-color: var(--red); }
   #landing-main .alert-banner { align-self: center; }
   #noel-bubble { order: 0; }
 }
+
+/* 섬별 AI 이웃(NPC) 대화 */
+.npc-face { object-fit: contain; background: #dfeaf6; padding: 4px; }
+.npc-log { display: flex; flex-direction: column; gap: 5px; max-height: 168px; overflow-y: auto; margin: 2px 0 8px; padding: 2px; }
+.npc-line { max-width: 84%; padding: 5px 9px; border: 2px solid var(--ink); background: #fff; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.npc-line.mine { align-self: flex-end; background: #ffe9b8; }
+.npc-line.theirs { align-self: flex-start; }
+.npc-line.wait { color: #8a8098; }

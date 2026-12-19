@@ -61,7 +61,13 @@ export function nearestWalkable(x, y, fromX, fromY) {
 
 // 모임별 자리 목록. 기준점에서 가까운 순서로 채운다.
 export const SLOT_CAP = 14; // 이보다 많으면 '외 N명'으로 묶는다.
-const slotCache = {};
+let slotCache = {};
+let npcSpots = [];
+/** NPC가 선 자리에는 주민 자리를 만들지 않는다. */
+export function setNpcSpots(spots) {
+  npcSpots = spots;
+  slotCache = {};
+}
 function buildSlots(group) {
   const z = ZONES[group];
   const pts = [];
@@ -81,7 +87,7 @@ function buildSlots(group) {
       }
     pts.sort((a, b) => a.d - b.d);
   }
-  return pts.filter((p) => walkable(p.x, p.y) && Math.hypot(p.x - KEEPER.x, p.y - KEEPER.y) > 12 && Math.hypot(p.x - SEAL.x, p.y - SEAL.y) > 12);
+  return pts.filter((p) => walkable(p.x, p.y) && Math.hypot(p.x - KEEPER.x, p.y - KEEPER.y) > 12 && Math.hypot(p.x - SEAL.x, p.y - SEAL.y) > 12 && npcSpots.every((n) => Math.hypot(p.x - n.x, p.y - n.y) > 12));
 }
 export function homePos(group, slot) {
   const slots = (slotCache[group] ||= buildSlots(group));

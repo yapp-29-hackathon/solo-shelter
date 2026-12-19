@@ -125,6 +125,16 @@ gcloud run deploy solo-shelter --source . --project solo-shelter-a47629 --region
 - 주민 카드와 공감(한 사람당 한 번), 하트 효과, 게시판(가장 붐비는 모임, 대표 사연)
 - 실제 순위 변화가 있을 때만 나오는 한 줄 방송, 눈발, 이모지 인사
 - 휴대폰: 내 캐릭터 중심 보기, 끌어서 둘러보기, 섬 전체 보기 전환
+- 모임마다 사는 AI 이웃(NPC) 다섯: 부엉 대리(야근 대피반), 포근이(이불 수호대), 두근이(첫마디 준비반), 설기(인연 대기조), 모락이(마음 해동반). 눌러서 대화하고, 가끔 혼잣말을 하며, 새 주민이 오면 반겨 줍니다.
+
+### AI 이웃(NPC)이 움직이는 방식
+
+- 정의는 `lib/npcs.js` 한 곳에 있습니다. NPC마다 모임, 서 있는 자리(x, y), 첫인사, 성격 설명(persona), 추천 질문, 혼잣말, 준비된 답(키워드 규칙과 기본 답)을 적습니다. NPC를 늘리거나 말투를 바꾸려면 이 파일만 고치면 됩니다. 새 캐릭터 그림은 `public/js/art.js`의 `NPC_ART`에 같은 id로 추가합니다.
+- 서버는 접속한 브라우저에 공개 정보(이름, 자리, 첫인사, 추천 질문, 혼잣말)만 보내고, 성격 설명과 준비된 답은 서버에만 둡니다.
+- 대화는 `POST /api/npc` (`{cid, npc, text, history}`)로 갑니다. 서버가 NPC의 성격 설명과 모임 소개, 확인된 사실(모임 인원, 말을 건 주민의 별명과 모임)로 시스템 프롬프트를 만들고 Claude에 물어 80자 안팎의 한두 문장을 받습니다(`lib/ai.js`의 `npcReply`).
+- 지난 대화는 서버에 저장하지 않습니다. 브라우저가 최근 여섯 마디를 들고 있다가 함께 보내 맥락을 잇습니다.
+- API 키가 없거나 7초 안에 답이 없거나 한 사람이 40번을 넘기면 준비된 답으로 대신합니다. 연속 요청은 1.2초 간격으로 제한합니다.
+- 혼잣말과 새 주민 환영 인사는 AI를 부르지 않고 준비된 대사를 브라우저에서 띄웁니다.
 
 ## 공개 범위
 
@@ -135,9 +145,10 @@ gcloud run deploy solo-shelter --source . --project solo-shelter-a47629 --region
 ## 구조
 
 ```
-server.js        정적 파일, /api/classify, WebSocket(/ws), 방송 판단, 상태 저장(data/state.json)
+server.js        정적 파일, /api/classify, /api/noel, /api/npc, WebSocket(/ws), 방송 판단, 상태 저장(data/state.json)
 lib/ai.js        Claude 호출(구조화 출력), 시간 초과와 실패 처리
 lib/groups.js    다섯 모임 정의, 키워드 힌트, 별명, 연락처 가리기
+lib/npcs.js      모임별 AI 이웃(NPC) 정의: 자리, 성격, 대사
 public/js/art.js    픽셀 스프라이트(건물, 나무, 대피소장, 아바타)
 public/js/world.js  섬 지형, 소품 배치, 모임 자리
 public/js/main.js   실시간 상태, 그리기, 입력

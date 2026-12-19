@@ -114,6 +114,7 @@ const sendMsg = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
 const onMessage = {
   snapshot(m) {
     S.groups = m.groups;
+    setNpcs(m.npcs || []);
     S.emotes = m.emotes;
     S.storyMax = m.storyMax;
     S.chatMax = m.chatMax || 40;
@@ -146,6 +147,8 @@ const onMessage = {
   join(m) {
     const e = upsert(m.resident, { arrive: true });
     say(KEEPER_ENT, `${e.nick}님, 어서 와요!`, 2600);
+    const host = [...NPC_ENTS.values()].find((n) => n.npc.group === e.group);
+    if (host) setTimeout(() => say(host, `${e.nick}님, 이쪽이에요!`, 2600), 1800);
     ui.refresh();
   },
   leave(m) {
@@ -260,6 +263,22 @@ function say(e, text, ms) {
 const KEEPER_ENT = { px: world.KEEPER.x, py: world.KEEPER.y, bubble: null, tall: 29 };
 const SEAL_ENT = { px: world.SEAL.x, py: world.SEAL.y, bubble: null, tall: 24 };
 let megaphoneUntil = 0;
+
+// 모임별 섬에 사는 AI 이웃(NPC). 위치와 대사는 서버가 스냅샷으로 보내 준다.
+const NPC_ENTS = new Map(); // id -> { npc, px, py, bubble, tall, sprites }
+function setNpcs(list) {
+  if (NPC_ENTS.size === list.length && list.every((n) => NPC_ENTS.has(n.id))) return;
+  NPC_ENTS.clear();
+  for (const n of list) NPC_ENTS.set(n.id, { npc: n, px: n.x, py: n.y, bubble: null, tall: 24, sprites: [0, 1, 2].map((f) => art.npc(n.id, f)) });
+  world.setNpcSpots(list.map((n) => ({ x: n.x, y: n.y })));
+}
+// 가끔 한 명씩 혼잣말을 한다.
+setInterval(() => {
+  const idle = [...NPC_ENTS.values()].filter((n) => !n.bubble);
+  if (!idle.length || document.hidden) return;
+  const n = idle[Math.floor(Math.random() * idle.length)];
+  say(n, n.npc.idle[Math.floor(Math.random() * n.npc.idle.length)], 3400);
+}, 7000);
 
 const flakes = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), s: 0.4 + Math.random() * 0.8, w: Math.random() * 6.28 }));
 
@@ -382,6 +401,13 @@ function drawWorld(now) {
   items.push({ by: KEEPER_ENT.py, draw: () => wctx.drawImage(keeperSprites[kf], KEEPER_ENT.px - 12, KEEPER_ENT.py - 29) });
   const sf = Math.floor(t * 1.3 + 2) % 7 === 0 ? 2 : Math.floor(t * 1.5) % 2;
   items.push({ by: SEAL_ENT.py, draw: () => wctx.drawImage(sealSprites[sf], SEAL_ENT.px - 12, SEAL_ENT.py - 25) });
+
+  let ni = 0;
+  for (const n of NPC_ENTS.values()) {
+    const ph = t * 1.7 + ni++ * 1.3;
+    const nf = Math.floor(ph * 0.8) % 5 === 0 ? 2 : Math.floor(ph) % 2;
+    items.push({ by: n.py, draw: () => wctx.drawImage(n.sprites[nf], n.px - 12, n.py - 25) });
+  }
 
   for (const e of S.ents.values()) {
     if (isHidden(e)) continue;
@@ -564,7 +590,14 @@ function drawScreen(now) {
   }
 
   // 말풍선
-  const speakers = [KEEPER_ENT, SEAL_ENT, ...S.ents.values()];
+  // NPC 이름표
+  for (const n of NPC_ENTS.values()) {
+    if (n.bubble) continue;
+    const p = toScreen(n.px, n.py - 27);
+    pill(n.npc.name, p.x, p.y - labelSize * 0.55, { size: Math.max(10, labelSize - 2), bg: '#fff6dc', fg: '#2b2140', border: '#e8a04a' });
+  }
+
+  const speakers = [KEEPER_ENT, SEAL_ENT, ...NPC_ENTS.values(), ...S.ents.values()];
   for (const e of speakers) {
     if (!e.bubble) continue;
     if (now > e.bubble.until) {
@@ -618,6 +651,9 @@ function onTap(sx, sy) {
     const near = [...S.ents.values()].filter((e) => !isHidden(e) && Math.hypot(e.px - hits[0].e.px, e.py - hits[0].e.py) <= 9);
     if (near.length > 1) return ui.openList(near, '이 자리에 모인 주민');
     return ui.openResident(hits[0].e.id);
+  }
+  for (const n of NPC_ENTS.values()) {
+    if (Math.abs(p.x - n.px) < 12 && p.y > n.py - 34 && p.y < n.py + 3) return ui.openNpc(n.npc.id);
   }
   if (Math.abs(p.x - KEEPER_ENT.px) < 12 && p.y > KEEPER_ENT.py - 28 && p.y < KEEPER_ENT.py + 3) {
     say(KEEPER_ENT, KEEPER_LINES[Math.floor(Math.random() * KEEPER_LINES.length)], 3200);
@@ -757,6 +793,18 @@ const app = {
     return res.json();
   },
   noelSay: (text) => say(KEEPER_ENT, text, 4200),
+  npcs: () => [...NPC_ENTS.values()].map((n) => n.npc),
+  npcPortraitUrl: (id) => NPC_ENTS.get(id).sprites[0].toDataURL(),
+  async askNpc(id, text, history) {
+    const res = await fetch('/api/npc', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cid: S.cid, npc: id, text, history }),
+    });
+    if (!res.ok) throw new Error(`npc ${res.status}`);
+    return res.json();
+  },
+  npcSay: (id, text) => NPC_ENTS.has(id) && say(NPC_ENTS.get(id), text, 4200),
   join: (ticket, group, isPublic) => sendMsg({ t: 'join', ticket, group, isPublic }),
   like: (id) => sendMsg({ t: 'like', id }),
   emote: (e) => sendMsg({ t: 'emote', e }),

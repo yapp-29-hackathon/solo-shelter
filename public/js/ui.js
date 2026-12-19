@@ -667,6 +667,57 @@ export function createUI(app) {
     render();
   }
 
+  // ---- 섬별 AI 이웃(NPC)과 대화 ----------------------------------------------
+  const npcLogs = {}; // npc id -> [{ role, content }]
+  let npcBusy = false;
+  function openNpc(id) {
+    const npc = app.npcs().find((n) => n.id === id);
+    if (!npc) return;
+    const g = app.groupOf(npc.group);
+    const log = (npcLogs[id] ||= []);
+    const input = h('input', { type: 'text', maxlength: 60, placeholder: `${npc.name}에게 말 걸기`, autocomplete: 'off', enterkeyhint: 'send', 'aria-label': `${npc.name}에게 보낼 말` });
+    const send = h('button', { class: 'btn primary', type: 'button', text: '보내기' });
+    const ask = async (text) => {
+      text = text.trim();
+      if (!text || npcBusy) return;
+      npcBusy = true;
+      const history = log.slice(-6);
+      log.push({ role: 'user', content: text });
+      render(true);
+      let reply;
+      try {
+        reply = (await app.askNpc(id, text, history)).reply;
+      } catch {
+        reply = '어, 눈바람 소리에 잘 못 들었어요. 한 번만 더 말해 줄래요?';
+      }
+      npcBusy = false;
+      log.push({ role: 'assistant', content: reply });
+      if (log.length > 20) log.splice(0, log.length - 20);
+      app.npcSay(id, reply);
+      mission('visit');
+      if (sheetKind === `npc-${id}`) render();
+    };
+    send.addEventListener('click', () => { const v = input.value; input.value = ''; ask(v); });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); send.click(); }
+    });
+    const render = (waiting = false) => {
+      const lines = log.slice(-6).map((m) => h('div', { class: `npc-line ${m.role === 'user' ? 'mine' : 'theirs'}`, text: m.content }));
+      if (waiting) lines.push(h('div', { class: 'npc-line theirs wait', text: '…' }));
+      const logBox = h('div', { class: 'npc-log', 'aria-live': 'polite' }, lines);
+      openSheet(`npc-${id}`, [
+        h('div', { class: 'keeper-row' },
+          h('img', { class: 'keeper-face npc-face', src: app.npcPortraitUrl(id), alt: npc.name, width: 72, height: 72 }),
+          h('div', { class: 'speech' }, h('span', { class: 'who', text: `${npc.name} · ${npc.role} · AI` }), h('span', { text: log.length ? `${g.emoji} ${g.name}에 사는 ${npc.species}예요.` : npc.hello }))),
+        log.length ? logBox : null,
+        h('div', { class: 'chips' }, npc.chips.map((q) => h('button', { class: 'chip', type: 'button', text: q, onclick: () => ask(q) }))),
+        h('div', { class: 'noel-form' }, input, send),
+      ], { soft: true, onRefresh: null });
+      logBox.scrollTop = logBox.scrollHeight;
+    };
+    render();
+  }
+
   // ---- 하단 바와 HUD -------------------------------------------------------
 
   // ---- 채팅 -----------------------------------------------------------------
@@ -791,7 +842,7 @@ export function createUI(app) {
 
   return {
     init, refresh, toast, showBroadcast, closeSheet, onJoined, nudgeJoin,
-    openResident, openList, openGroup, openBoard, openNoel,
+    openResident, openList, openGroup, openBoard, openNoel, openNpc,
     setConnected: (on) => $('conn-dot').classList.toggle('off', !on),
     // 입소 흐름처럼 화면을 덮는 카드가 떠 있으면 키보드 이동을 막는다.
     addChat,
